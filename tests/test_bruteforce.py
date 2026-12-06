@@ -18,6 +18,7 @@ from mealytest import (
     MealyMachine,
     Transition,
     equivalent,
+    hsi_method_suite,
     run_suite,
     w_method_suite,
     wp_method_suite,
@@ -79,6 +80,7 @@ def _check_verdicts(
     for suite in (
         w_method_suite(spec, extra_states),
         wp_method_suite(spec, extra_states),
+        hsi_method_suite(spec, extra_states),
     ):
         for impl in impls:
             expected = equivalent(int_spec, impl)

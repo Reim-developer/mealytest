@@ -120,6 +120,75 @@ def partial_characterization_sets(
     return result
 
 
+def harmonized_state_identifiers(
+    machine: MealyMachine[StateT, InputT, OutputT],
+) -> Mapping[StateT, frozenset[tuple[InputT, ...]]]:
+    """Harmonized state identifiers HSI(s) for the HSI-method.
+
+    The family {HSI(s)} satisfies two properties for every pair of
+    distinct states s, t:
+
+    1. HSI(s) distinguishes s from t (some sequence in HSI(s)
+       yields different outputs from s and t);
+    2. harmonization: HSI(s) and HSI(t) share a sequence that
+       distinguishes s from t.
+
+    Property 2 makes state identification unique across identifier
+    sets: an implementation state matching s on HSI(s) and t on
+    HSI(t) would have to reproduce two different output sequences
+    for the shared distinguishing sequence. This is the property
+    that lets the HSI-method identify states in a single phase,
+    where the Wp-method's partial sets need a separate
+    identification phase with the global characterization set
+    (Luo, Petrenko, and Bochmann 1994).
+
+    Construction: start from the shortest distinguishing sequence
+    for every state pair (the same sequence enters both states'
+    identifier sets), then greedily remove sequences while both
+    properties above are preserved.
+    """
+    require_testable(machine)
+    states = sorted_symbols(machine.states)
+    if len(states) == 1:
+        return {states[0]: frozenset({()})}
+    pair_sequence: dict[tuple[StateT, StateT], tuple[InputT, ...]] = {}
+    identifiers: dict[StateT, set[tuple[InputT, ...]]] = {
+        state: set() for state in states
+    }
+    for first, second in combinations(states, 2):
+        seq = distinguishing_sequence(machine, first, second)
+        if seq is None:  # pragma: no cover - minimality checked above
+            raise AssertionError("minimal machine has equivalent states")
+        pair_sequence[(first, second)] = seq
+        identifiers[first].add(seq)
+        identifiers[second].add(seq)
+
+    def removal_preserves(state: StateT, seq: tuple[InputT, ...]) -> bool:
+        rest = identifiers[state] - {seq}
+        for other in states:
+            if other == state:
+                continue
+            if not any(
+                _distinguishes(machine, state, other, w) for w in rest
+            ):
+                return False
+            common = rest & identifiers[other]
+            if not any(
+                _distinguishes(machine, state, other, w) for w in common
+            ):
+                return False
+        return True
+
+    for state in states:
+        ordered = sorted(
+            identifiers[state], key=lambda s: (len(s), tuple(repr(x) for x in s))
+        )
+        for seq in ordered:
+            if seq in identifiers[state] and removal_preserves(state, seq):
+                identifiers[state].remove(seq)
+    return {state: frozenset(ids) for state, ids in identifiers.items()}
+
+
 def state_cover(
     machine: MealyMachine[StateT, InputT, OutputT],
 ) -> Mapping[StateT, tuple[InputT, ...]]:

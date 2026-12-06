@@ -1,4 +1,4 @@
-"""Test suites: W-method and Wp-method generation, and suite execution.
+"""Test suites: W-, Wp-, and HSI-method generation, and execution.
 
 A test case is an input sequence applied after a reset, with the
 expected output sequence computed from the specification. A suite
@@ -14,7 +14,11 @@ and only if it is behaviorally equivalent to the specification
 (Vasilevskii 1973; Chow 1978). The Wp-method replaces W by the
 per-state set W_s of the state the prefix reaches in the
 specification, preserving completeness with smaller suites
-(Fujiwara et al. 1991).
+(Fujiwara et al. 1991). The HSI-method replaces W by harmonized
+state identifiers HSI(s): identifier sets that pairwise share a
+distinguishing sequence, which makes state identification unique
+across identifier sets and preserves k-completeness in a single
+phase (Luo, Petrenko, and Bochmann 1994).
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from typing import Generic, Protocol, TypeVar, runtime_checkable
 
 from mealytest.characterization import (
     characterization_set,
+    harmonized_state_identifiers,
     partial_characterization_sets,
     state_cover,
 )
@@ -248,3 +253,35 @@ def wp_method_suite(
             for suffix in partial[reached]:
                 sequences.append((*access, *middle, *suffix))
     return _build_suite(machine, sequences, "Wp", extra_states, prune_prefixes)
+
+
+def hsi_method_suite(
+    machine: MealyMachine[StateT, InputT, OutputT],
+    extra_states: int = 0,
+    *,
+    prune_prefixes: bool = True,
+) -> TestSuite[InputT, OutputT]:
+    """Generate the HSI-method suite.
+
+    For each prefix alpha.beta (alpha in the state cover, beta of
+    length at most k+1), the suffix ranges over HSI(s), the
+    harmonized identifier set of the state s that the prefix
+    reaches in the specification. Harmonization (every pair of
+    identifier sets shares a distinguishing sequence) makes state
+    identification unique across identifier sets, so the suite is
+    k-complete in a single phase (Luo, Petrenko, and Bochmann
+    1994).
+    """
+    if extra_states < 0:
+        raise ValueError("extra_states must be non-negative")
+    cover = state_cover(machine)
+    identifiers = harmonized_state_identifiers(machine)
+    symbols = sorted_symbols(machine.inputs)
+    middles = _middle_sequences(symbols, extra_states + 1)
+    sequences: list[tuple[InputT, ...]] = []
+    for access in cover.values():
+        for middle in middles:
+            reached = machine.state_after((*access, *middle))
+            for suffix in identifiers[reached]:
+                sequences.append((*access, *middle, *suffix))
+    return _build_suite(machine, sequences, "HSI", extra_states, prune_prefixes)

@@ -19,7 +19,7 @@ from mealytest.errors import MealytestError
 from mealytest.model import MealyMachine, validate
 from mealytest.mutants import evaluate_kill, generate_mutants
 from mealytest.spec_io import load_spec
-from mealytest.suites import TestSuite, w_method_suite, wp_method_suite
+from mealytest.suites import TestSuite, hsi_method_suite, w_method_suite, wp_method_suite
 
 
 def _suite_for(
@@ -27,6 +27,8 @@ def _suite_for(
 ) -> TestSuite[str, str]:
     if method == "wp":
         return wp_method_suite(machine, extra_states=extra_states)
+    if method == "hsi":
+        return hsi_method_suite(machine, extra_states=extra_states)
     return w_method_suite(machine, extra_states=extra_states)
 
 
@@ -51,7 +53,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
     if not report.ok:
         print("verdict: NOT TESTABLE (fix the issues above)")
         return 1
-    for method in ("w", "wp"):
+    for method in ("w", "wp", "hsi"):
         suite = _suite_for(machine, method, 1)
         print(
             f"{method}-method suite (k=1): {len(suite)} cases, "
@@ -103,7 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="mealytest",
         description=(
             "FSM conformance testing: k-complete test suites for "
-            "Mealy machines (W/Wp methods)."
+            "Mealy machines (W/Wp/HSI methods)."
         ),
     )
     sub = parser.add_subparsers(dest="command", required=True)
@@ -115,7 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
     generate = sub.add_parser("generate", help="emit a pytest suite")
     generate.add_argument("spec", help="JSON specification file")
     generate.add_argument(
-        "--method", choices=["w", "wp"], default="wp", help="suite method"
+        "--method", choices=["w", "wp", "hsi"], default="wp", help="suite method"
     )
     generate.add_argument(
         "--k", type=int, default=1, help="extra-state bound (default 1)"
@@ -131,7 +133,7 @@ def build_parser() -> argparse.ArgumentParser:
     mutants = sub.add_parser("mutants", help="mutant kill-rate report")
     mutants.add_argument("spec", help="JSON specification file")
     mutants.add_argument(
-        "--method", choices=["w", "wp"], default="wp", help="suite method"
+        "--method", choices=["w", "wp", "hsi"], default="wp", help="suite method"
     )
     mutants.add_argument(
         "--k", type=int, default=1, help="extra-state bound (default 1)"

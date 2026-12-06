@@ -1,15 +1,16 @@
 """mealytest: FSM conformance testing with k-complete test suites.
 
-Generate W-method and Wp-method test suites from Mealy-machine
-specifications. A suite generated for extra-state bound k has the
-completeness property: a complete deterministic implementation with
-at most n + k states (n = specification state count) and a reliable
-reset passes the suite if and only if it is behaviorally equivalent
-to the specification.
+Generate W-method, Wp-method, and HSI-method test suites from
+Mealy-machine specifications. A suite generated for extra-state
+bound k has the completeness property: a complete deterministic
+implementation with at most n + k states (n = specification
+state count) and a reliable reset passes the suite if and only
+if it is behaviorally equivalent to the specification.
 """
 
 from mealytest.characterization import (
     characterization_set,
+    harmonized_state_identifiers,
     partial_characterization_sets,
     state_cover,
     transition_cover,
@@ -55,6 +56,7 @@ from mealytest.suites import (
     SuiteResult,
     TestCase,
     TestSuite,
+    hsi_method_suite,
     run_suite,
     w_method_suite,
     wp_method_suite,
@@ -93,6 +95,8 @@ __all__ = [
     "equivalent_state_groups",
     "evaluate_kill",
     "generate_mutants",
+    "harmonized_state_identifiers",
+    "hsi_method_suite",
     "is_minimal",
     "load_spec",
     "minimize",

@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import random
 
-from mealytest import MachineBuilder, MealyMachine, is_minimal
+from mealytest import (
+    MachineBuilder,
+    MealyMachine,
+    MooreMachine,
+    MooreMachineBuilder,
+    is_minimal,
+)
 
 
 def vending_machine() -> MealyMachine[str, str, str]:
@@ -120,3 +126,105 @@ def random_machine(
 
 def corpus_machines() -> tuple[MealyMachine[str, str, str], ...]:
     return (vending_machine(), pin_lock(), protocol_machine(), tiny_two(), tiny_three())
+
+
+def traffic_light() -> MooreMachine[str, str, str]:
+    builder: MooreMachineBuilder[str, str, str] = MooreMachineBuilder(
+        "green", "green"
+    )
+    builder.add_state("yellow", "yellow")
+    builder.add_state("red", "red")
+    builder.add_transition("green", "tick", "yellow")
+    builder.add_transition("green", "hold", "green")
+    builder.add_transition("yellow", "tick", "red")
+    builder.add_transition("yellow", "hold", "yellow")
+    builder.add_transition("red", "tick", "green")
+    builder.add_transition("red", "hold", "red")
+    return builder.build()
+
+
+def moore_vending() -> MooreMachine[str, str, str]:
+    builder: MooreMachineBuilder[str, str, str] = MooreMachineBuilder(
+        "idle", "none"
+    )
+    builder.add_state("paid", "credit")
+    builder.add_transition("idle", "coin", "paid")
+    builder.add_transition("idle", "select", "idle")
+    builder.add_transition("idle", "refund", "idle")
+    builder.add_transition("paid", "coin", "paid")
+    builder.add_transition("paid", "select", "idle")
+    builder.add_transition("paid", "refund", "idle")
+    return builder.build()
+
+
+def moore_pin_lock() -> MooreMachine[str, str, str]:
+    builder: MooreMachineBuilder[str, str, str] = MooreMachineBuilder(
+        "try0", "ready"
+    )
+    builder.add_state("try1", "ready")
+    builder.add_state("try2", "ready")
+    builder.add_state("open", "granted")
+    builder.add_state("blocked", "locked_out")
+    for state in ("try0", "try1", "try2"):
+        builder.add_transition(state, "correct", "open")
+        builder.add_transition(state, "lock", "try0")
+    builder.add_transition("try0", "wrong", "try1")
+    builder.add_transition("try1", "wrong", "try2")
+    builder.add_transition("try2", "wrong", "blocked")
+    builder.add_transition("open", "correct", "open")
+    builder.add_transition("open", "wrong", "open")
+    builder.add_transition("open", "lock", "try0")
+    builder.add_transition("blocked", "correct", "blocked")
+    builder.add_transition("blocked", "wrong", "blocked")
+    builder.add_transition("blocked", "lock", "try0")
+    return builder.build()
+
+
+def output_only_pair() -> MooreMachine[str, str, str]:
+    """Two states distinguished only by their own output.
+
+    A and B have identical transition behavior, so the converted
+    Mealy machine identifies them (it is not minimal), while the
+    Moore machine is minimal: lambda(A) != lambda(B).
+    """
+    builder: MooreMachineBuilder[str, str, str] = MooreMachineBuilder("A", "0")
+    builder.add_state("B", "1")
+    builder.add_transition("A", "x", "A")
+    builder.add_transition("A", "y", "B")
+    builder.add_transition("B", "x", "A")
+    builder.add_transition("B", "y", "B")
+    return builder.build()
+
+
+def moore_tiny_two() -> MooreMachine[str, str, str]:
+    builder: MooreMachineBuilder[str, str, str] = MooreMachineBuilder("A", "0")
+    builder.add_state("B", "1")
+    builder.add_transition("A", "x", "B")
+    builder.add_transition("A", "y", "A")
+    builder.add_transition("B", "x", "A")
+    builder.add_transition("B", "y", "B")
+    return builder.build()
+
+
+def moore_tiny_three() -> MooreMachine[str, str, str]:
+    builder: MooreMachineBuilder[str, str, str] = MooreMachineBuilder("A", "0")
+    builder.add_state("B", "1")
+    builder.add_state("C", "0")
+    builder.add_transition("A", "x", "B")
+    builder.add_transition("A", "y", "C")
+    builder.add_transition("B", "x", "C")
+    builder.add_transition("B", "y", "A")
+    builder.add_transition("C", "x", "A")
+    builder.add_transition("C", "y", "B")
+    return builder.build()
+
+
+def moore_corpus() -> tuple[MooreMachine[str, str, str], ...]:
+    return (
+        traffic_light(),
+        moore_vending(),
+        moore_pin_lock(),
+        output_only_pair(),
+        moore_tiny_two(),
+        moore_tiny_three(),
+    )

@@ -1,11 +1,14 @@
 """mealytest: FSM conformance testing with k-complete test suites.
 
 Generate W-method, Wp-method, and HSI-method test suites from
-Mealy-machine specifications. A suite generated for extra-state
-bound k has the completeness property: a complete deterministic
-implementation with at most n + k states (n = specification
-state count) and a reliable reset passes the suite if and only
-if it is behaviorally equivalent to the specification.
+Mealy-machine and Moore-machine specifications. A suite
+generated for extra-state bound k has the completeness property:
+a complete deterministic implementation with at most n + k states
+(n = specification state count) and a reliable reset passes the
+suite if and only if it is behaviorally equivalent to the
+specification. For Moore specifications the implementation is
+observed through the Moore model (initial output plus per-step
+outputs).
 """
 
 from mealytest.characterization import (
@@ -29,6 +32,9 @@ from mealytest.errors import (
 from mealytest.model import (
     MachineBuilder,
     MealyMachine,
+    MooreMachine,
+    MooreMachineBuilder,
+    MooreTransition,
     Transition,
     ValidationReport,
     distinguishing_sequence,
@@ -53,6 +59,8 @@ from mealytest.suites import (
     Adapter,
     CaseResult,
     MachineAdapter,
+    MooreAdapter,
+    MooreMachineAdapter,
     SuiteResult,
     TestCase,
     TestSuite,
@@ -75,6 +83,11 @@ __all__ = [
     "MachineBuilder",
     "MealyMachine",
     "MealytestError",
+    "MooreAdapter",
+    "MooreMachine",
+    "MooreMachineAdapter",
+    "MooreMachineBuilder",
+    "MooreTransition",
     "Mutant",
     "MutantKind",
     "NondeterminismError",

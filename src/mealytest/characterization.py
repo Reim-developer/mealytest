@@ -83,40 +83,34 @@ def partial_characterization_sets(
 ) -> Mapping[StateT, frozenset[tuple[InputT, ...]]]:
     """Per-state characterization sets W_s for the Wp-method.
 
-    W_s distinguishes state s from every other state. Each W_s is
-    reduced greedily like the global characterization set.
+    W_s is the subset of the characterization set W consisting of
+    the sequences that distinguish s from at least one other state.
+    Deriving every W_s from the single global set W makes the
+    family harmonized: for distinct states s and t, some sequence
+    of W distinguishes them, and that sequence lies in both W_s
+    and W_t. Harmonization is what makes state identification
+    unique in the Wp-method: an implementation state matching s
+    on W_s and t on W_t would have to produce two different
+    output sequences for the shared distinguishing sequence.
+    Computing each W_s independently can break harmonization
+    (regression 002).
     """
     require_testable(machine)
     states = sorted_symbols(machine.states)
+    if len(states) == 1:
+        return {states[0]: frozenset({()})}
+    w_set = characterization_set(machine)
     result: dict[StateT, frozenset[tuple[InputT, ...]]] = {}
     for state in states:
-        others = [s for s in states if s != state]
-        if not others:
-            result[state] = frozenset({()})
-            continue
-        candidates: list[tuple[InputT, ...]] = []
-        coverage: dict[tuple[InputT, ...], set[StateT]] = {}
-        for other in others:
-            seq = distinguishing_sequence(machine, state, other)
-            if seq is None:  # pragma: no cover - minimality checked above
-                raise AssertionError("minimal machine has equivalent states")
-            if seq not in coverage:
-                candidates.append(seq)
-                coverage[seq] = set()
-            coverage[seq].add(other)
-        for seq in candidates:
-            for other in others:
-                if _distinguishes(machine, state, other, seq):
-                    coverage[seq].add(other)
-        retained: list[tuple[InputT, ...]] = list(candidates)
-        for seq in candidates:
-            rest = [s for s in retained if s != seq]
-            covered: set[StateT] = set()
-            for other_seq in rest:
-                covered |= coverage[other_seq]
-            if covered >= coverage[seq]:
-                retained = rest
-        result[state] = frozenset(retained)
+        result[state] = frozenset(
+            seq
+            for seq in w_set
+            if any(
+                _distinguishes(machine, state, other, seq)
+                for other in states
+                if other != state
+            )
+        )
     return result
 
 
@@ -136,32 +130,24 @@ def harmonized_state_identifiers(
     Property 2 makes state identification unique across identifier
     sets: an implementation state matching s on HSI(s) and t on
     HSI(t) would have to reproduce two different output sequences
-    for the shared distinguishing sequence. This is the property
-    that lets the HSI-method identify states in a single phase,
-    where the Wp-method's partial sets need a separate
-    identification phase with the global characterization set
-    (Luo, Petrenko, and Bochmann 1994).
+    for the shared distinguishing sequence (Luo, Petrenko, and
+    Bochmann 1994).
 
-    Construction: start from the shortest distinguishing sequence
-    for every state pair (the same sequence enters both states'
-    identifier sets), then greedily remove sequences while both
-    properties above are preserved.
+    Construction: start from the partial characterization sets
+    W_s, which satisfy both properties because every W_s is a
+    subset of the global characterization set W, then greedily
+    remove sequences while both properties are preserved. The
+    result refines the Wp identifiers: HSI(s) is a subset of W_s
+    for every state, so HSI suites are no larger than Wp suites.
     """
     require_testable(machine)
     states = sorted_symbols(machine.states)
     if len(states) == 1:
         return {states[0]: frozenset({()})}
-    pair_sequence: dict[tuple[StateT, StateT], tuple[InputT, ...]] = {}
     identifiers: dict[StateT, set[tuple[InputT, ...]]] = {
-        state: set() for state in states
+        state: set(ids)
+        for state, ids in partial_characterization_sets(machine).items()
     }
-    for first, second in combinations(states, 2):
-        seq = distinguishing_sequence(machine, first, second)
-        if seq is None:  # pragma: no cover - minimality checked above
-            raise AssertionError("minimal machine has equivalent states")
-        pair_sequence[(first, second)] = seq
-        identifiers[first].add(seq)
-        identifiers[second].add(seq)
 
     def removal_preserves(state: StateT, seq: tuple[InputT, ...]) -> bool:
         rest = identifiers[state] - {seq}

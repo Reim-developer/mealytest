@@ -175,4 +175,7 @@ def test_protocol_machine_suite_sizes() -> None:
     machine = protocol_machine()
     w_suite = w_method_suite(machine, 1)
     wp_suite = wp_method_suite(machine, 1)
-    assert len(wp_suite) < len(w_suite)
+    hsi_suite = hsi_method_suite(machine, 1)
+    # HSI(s) ⊆ W_s ⊆ W, so suite sizes are ordered; on this
+    # machine W_s = W throughout and the HSI reduction is strict.
+    assert len(hsi_suite) < len(wp_suite) <= len(w_suite)

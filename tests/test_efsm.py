@@ -1,9 +1,11 @@
 """EFSM input abstraction: partitions, concretized suites,
-and abstraction probing tests."""
+abstraction probing, JSON, and CLI tests."""
 
 from __future__ import annotations
 
+import json
 from itertools import product
+from pathlib import Path
 
 import pytest
 from mealytest import (
@@ -14,15 +16,19 @@ from mealytest import (
     InputPartition,
     InvalidMachineError,
     MealyMachine,
+    SpecFormatError,
     TestSuite,
     Transition,
     check_abstraction,
+    dump_any_spec,
     efsm_suite,
     equivalent,
     evaluate_efsm_kill,
     generate_mutants,
+    load_any_spec,
     run_suite,
 )
+from mealytest.cli import main as cli_main
 
 # Concrete inputs are (kind, value) pairs: ("pin", "1234") enters
 # a PIN, ("lock", "") presses the lock button.
@@ -311,6 +317,103 @@ def test_check_abstraction_samples_extend_probing() -> None:
     assert not report.uniform
     with pytest.raises(InvalidMachineError, match="unknown abstract symbol"):
         check_abstraction(spec, sut, samples={"bogus": [("pin", "1")]})
+
+
+def test_efsm_json_and_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "pin.json"
+    path.write_text(
+        json.dumps(
+            {
+                "kind": "efsm",
+                "name": "pin-lock",
+                "states": ["locked", "open"],
+                "initial": "locked",
+                "outputs": ["denied", "granted", "ok"],
+                "partition": {
+                    "correct": ["1234"],
+                    "wrong": ["0000", "9999"],
+                    "lock": [0],
+                },
+                "transitions": [
+                    {
+                        "from": "locked",
+                        "input": "correct",
+                        "to": "open",
+                        "output": "granted",
+                    },
+                    {
+                        "from": "locked",
+                        "input": "wrong",
+                        "to": "locked",
+                        "output": "denied",
+                    },
+                    {
+                        "from": "locked",
+                        "input": "lock",
+                        "to": "locked",
+                        "output": "ok",
+                    },
+                    {
+                        "from": "open",
+                        "input": "correct",
+                        "to": "open",
+                        "output": "ok",
+                    },
+                    {
+                        "from": "open",
+                        "input": "wrong",
+                        "to": "open",
+                        "output": "ok",
+                    },
+                    {
+                        "from": "open",
+                        "input": "lock",
+                        "to": "locked",
+                        "output": "ok",
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_any_spec(path)
+    assert isinstance(loaded, EfsmSpec)
+    assert loaded.partition.representative("wrong") == "0000"
+    assert cli_main(["check", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "kind: efsm" in out
+    assert "input classes: 3" in out
+    assert "verdict: OK" in out
+    assert cli_main(["mutants", str(path), "--k", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "kill rate: 1.0000" in out
+    # Roundtrip through dump_any_spec.
+    dumped = tmp_path / "pin2.json"
+    dump_any_spec(loaded, dumped)
+    reloaded = load_any_spec(dumped)
+    assert isinstance(reloaded, EfsmSpec)
+    assert equivalent(reloaded.machine, loaded.machine)
+
+
+def test_efsm_json_rejects_non_scalar_representative(tmp_path: Path) -> None:
+    path = tmp_path / "bad.json"
+    path.write_text(
+        json.dumps(
+            {
+                "kind": "efsm",
+                "states": ["s"],
+                "initial": "s",
+                "outputs": ["ok"],
+                "partition": {"a": [["nested"]]},
+                "transitions": [
+                    {"from": "s", "input": "a", "to": "s", "output": "ok"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SpecFormatError, match="JSON scalar"):
+        load_any_spec(path)
 
 
 def test_efsm_adapter_wrapping() -> None:

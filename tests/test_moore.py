@@ -1,7 +1,9 @@
-"""Moore machine model, suites, and mutant tests."""
+"""Moore machine model, suites, mutants, JSON, and CLI tests."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -17,12 +19,16 @@ from mealytest import (
     MooreTransition,
     MutantKind,
     NonMinimalMachineError,
+    SpecFormatError,
     distinguishing_sequence,
+    dump_any_spec,
     equivalent,
     evaluate_kill,
     generate_mutants,
     hsi_method_suite,
     is_minimal,
+    load_any_spec,
+    load_spec,
     minimize,
     prune_unreachable,
     require_testable,
@@ -32,6 +38,7 @@ from mealytest import (
     with_sink_state,
     wp_method_suite,
 )
+from mealytest.cli import main as cli_main
 
 
 def test_moore_construction_validation() -> None:
@@ -274,6 +281,73 @@ def test_moore_initial_output_mutant_killed() -> None:
     assert report.kill_rate == 1.0
     for mutant in initial_mutants:
         assert mutant not in report.survivors
+
+
+def test_moore_json_roundtrip(tmp_path: Path) -> None:
+    machine = traffic_light()
+    path = tmp_path / "light.json"
+    dump_any_spec(machine, path, name="traffic-light")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["kind"] == "moore"
+    loaded = load_any_spec(path)
+    assert isinstance(loaded, MooreMachine)
+    assert equivalent(loaded, machine)
+    assert loaded.state_outputs == machine.state_outputs or dict(
+        loaded.state_outputs
+    ) == dict(machine.state_outputs)
+    with pytest.raises(SpecFormatError, match="load_any_spec"):
+        load_spec(path)
+
+
+def test_moore_json_rejects_transition_output(tmp_path: Path) -> None:
+    path = tmp_path / "bad.json"
+    path.write_text(
+        json.dumps(
+            {
+                "kind": "moore",
+                "states": ["A"],
+                "initial": "A",
+                "inputs": ["x"],
+                "outputs": ["0"],
+                "state_outputs": {"A": "0"},
+                "transitions": [
+                    {"from": "A", "input": "x", "to": "A", "output": "0"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(SpecFormatError, match="state_outputs"):
+        load_any_spec(path)
+
+
+def test_moore_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "light.json"
+    dump_any_spec(traffic_light(), path)
+    assert cli_main(["check", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "kind: moore" in out
+    assert "verdict: OK" in out
+    assert cli_main(["mutants", str(path), "--k", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "kill rate: 1.0000" in out
+    generated = tmp_path / "test_light.py"
+    assert (
+        cli_main(
+            [
+                "generate",
+                str(path),
+                "--adapter",
+                "myimpl:make_adapter",
+                "-o",
+                str(generated),
+            ]
+        )
+        == 0
+    )
+    text = generated.read_text(encoding="utf-8")
+    assert "initial_output()" in text
+    assert "Moore specification" in text
 
 
 def test_mealy_machine_unaffected() -> None:

@@ -5,6 +5,9 @@ Subcommands:
             reachability) and report suite sizes
   generate  emit a pytest conformance suite for a specification
   mutants   generate mutants and report the suite kill rate
+
+Specifications may be Mealy, Moore, or EFSM (see
+mealytest.spec_io for the JSON format).
 """
 
 from __future__ import annotations
@@ -14,30 +17,60 @@ import sys
 from pathlib import Path
 from typing import cast
 
+from mealytest.abstraction import EfsmSpec, evaluate_efsm_kill, suite_for
 from mealytest.emit import emit_pytest
 from mealytest.errors import MealytestError
-from mealytest.model import MealyMachine, validate
+from mealytest.model import MealyMachine, MooreMachine, validate
 from mealytest.mutants import evaluate_kill, generate_mutants
-from mealytest.spec_io import load_spec
-from mealytest.suites import TestSuite, hsi_method_suite, w_method_suite, wp_method_suite
+from mealytest.spec_io import load_any_spec
+from mealytest.suites import TestSuite
+
+AnySpec = (
+    MealyMachine[str, str, str]
+    | MooreMachine[str, str, str]
+    | EfsmSpec[str, str, object, str]
+)
 
 
 def _suite_for(
-    machine: MealyMachine[str, str, str], method: str, extra_states: int
-) -> TestSuite[str, str]:
-    if method == "wp":
-        return wp_method_suite(machine, extra_states=extra_states)
-    if method == "hsi":
-        return hsi_method_suite(machine, extra_states=extra_states)
-    return w_method_suite(machine, extra_states=extra_states)
+    spec: AnySpec, method: str, extra_states: int
+) -> TestSuite[object, str]:
+    return cast(
+        "TestSuite[object, str]", suite_for(spec, method, extra_states)
+    )
+
+
+def _spec_machine(
+    spec: AnySpec,
+) -> MealyMachine[str, str, str] | MooreMachine[str, str, str]:
+    if isinstance(spec, EfsmSpec):
+        return spec.machine
+    return spec
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
-    spec = cast("str", args.spec)
-    machine = load_spec(spec)
+    spec_path = cast("str", args.spec)
+    spec = load_any_spec(spec_path)
+    machine = _spec_machine(spec)
+    if isinstance(spec, EfsmSpec):
+        kind = "efsm"
+    elif isinstance(spec, MooreMachine):
+        kind = "moore"
+    else:
+        kind = "mealy"
+    print(f"kind: {kind}")
     report = validate(machine)
     print(f"states: {len(machine.states)}")
     print(f"inputs: {len(machine.inputs)}  outputs: {len(machine.outputs)}")
+    if isinstance(spec, EfsmSpec):
+        classes = spec.partition.classes
+        representatives = sum(len(cls.representatives) for cls in classes)
+        print(
+            f"input classes: {len(classes)} "
+            f"({representatives} representatives)"
+        )
+        for cls in classes:
+            print(f"class {cls.symbol!r}: {list(cls.representatives)!r}")
     print(f"complete: {report.complete}")
     if report.missing:
         rendered = ", ".join(f"({s!r}, {i!r})" for s, i in report.missing)
@@ -54,7 +87,7 @@ def _cmd_check(args: argparse.Namespace) -> int:
         print("verdict: NOT TESTABLE (fix the issues above)")
         return 1
     for method in ("w", "wp", "hsi"):
-        suite = _suite_for(machine, method, 1)
+        suite = _suite_for(spec, method, 1)
         print(
             f"{method}-method suite (k=1): {len(suite)} cases, "
             f"{suite.total_steps} steps"
@@ -64,14 +97,14 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
 
 def _cmd_generate(args: argparse.Namespace) -> int:
-    spec = cast("str", args.spec)
+    spec_path = cast("str", args.spec)
     method = cast("str", args.method)
     extra_states = cast("int", args.k)
     adapter = cast("str", args.adapter)
     output = cast("str | None", args.output)
-    machine = load_spec(spec)
-    suite = _suite_for(machine, method, extra_states)
-    text = emit_pytest(suite, adapter, spec_name=Path(spec).stem)
+    spec = load_any_spec(spec_path)
+    suite = _suite_for(spec, method, extra_states)
+    text = emit_pytest(suite, adapter, spec_name=Path(spec_path).stem)
     if output is None:
         sys.stdout.write(text)
     else:
@@ -84,13 +117,19 @@ def _cmd_generate(args: argparse.Namespace) -> int:
 
 
 def _cmd_mutants(args: argparse.Namespace) -> int:
-    spec = cast("str", args.spec)
+    spec_path = cast("str", args.spec)
     method = cast("str", args.method)
     extra_states = cast("int", args.k)
-    machine = load_spec(spec)
-    suite = _suite_for(machine, method, extra_states)
-    mutants = generate_mutants(machine, max_extra_states=extra_states)
-    report = evaluate_kill(machine, suite, mutants)
+    spec = load_any_spec(spec_path)
+    suite = _suite_for(spec, method, extra_states)
+    if isinstance(spec, EfsmSpec):
+        mutants = generate_mutants(spec.machine, max_extra_states=extra_states)
+        report = evaluate_efsm_kill(spec, suite, mutants)
+    else:
+        mutants = generate_mutants(spec, max_extra_states=extra_states)
+        report = evaluate_kill(
+            spec, cast("TestSuite[str, str]", suite), mutants
+        )
     print(f"suite: {method}-method, k={extra_states}, {len(suite)} cases")
     print(f"mutants: {report.total} ({report.equivalent} equivalent)")
     print(f"killed: {report.killed}")
@@ -105,7 +144,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="mealytest",
         description=(
             "FSM conformance testing: k-complete test suites for "
-            "Mealy machines (W/Wp/HSI methods)."
+            "Mealy and Moore machines and EFSM input abstractions "
+            "(W/Wp/HSI methods)."
         ),
     )
     sub = parser.add_subparsers(dest="command", required=True)

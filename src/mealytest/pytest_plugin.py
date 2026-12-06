@@ -15,8 +15,11 @@ Usage:
         assert_conformance(mealytest_adapter, conformance_case)
 
 The marker generates the conformance suite for ``spec`` (a
-MealyMachine or a path to a JSON specification file) and
-parametrizes the test with one pytest item per generated case.
+MealyMachine, a MooreMachine, an EfsmSpec, or a path to a JSON
+specification file of any kind) and parametrizes the test with
+one pytest item per generated case. For Moore specifications the
+adapter must also provide ``initial_output()``; an initial-output
+divergence is reported distinctly from step divergences.
 ``--mealytest-k`` and ``--mealytest-method`` set defaults for
 markers that do not specify them; marker arguments take
 precedence over command-line options.
@@ -28,22 +31,17 @@ The plugin is inert for tests that do not request the
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
 import pytest
 
+from mealytest.abstraction import EfsmSpec, suite_for
 from mealytest.errors import MealytestError
-from mealytest.model import InputT, MealyMachine, OutputT
-from mealytest.spec_io import load_spec
-from mealytest.suites import (
-    Adapter,
-    TestCase,
-    TestSuite,
-    hsi_method_suite,
-    w_method_suite,
-    wp_method_suite,
-)
+from mealytest.model import InputT, MealyMachine, MooreMachine, OutputT
+from mealytest.spec_io import load_any_spec
+from mealytest.suites import Adapter, TestCase, TestSuite
 
 _METHODS = ("w", "wp", "hsi")
 _DEFAULT_K = 1
@@ -57,7 +55,9 @@ class ConformanceFailure(AssertionError):
 
     Attributes name the first divergent step: its index, the input
     applied, the expected and actual outputs, and the input prefix
-    up to and including the divergent step.
+    up to and including the divergent step. An initial-output
+    divergence (Moore cases) has ``step_index == -1``,
+    ``input_symbol is None``, and an empty ``input_prefix``.
     """
 
     def __init__(
@@ -65,14 +65,29 @@ class ConformanceFailure(AssertionError):
         case: TestCase[object, object],
         actual: tuple[object, ...],
         step_index: int,
+        initial_actual: object = None,
     ) -> None:
         self.case = case
         self.actual = actual
         self.step_index = step_index
-        self.input_symbol: object = case.inputs[step_index]
-        self.expected_output: object = case.expected[step_index]
-        self.actual_output: object = actual[step_index]
-        self.input_prefix: tuple[object, ...] = case.inputs[: step_index + 1]
+        self.initial_actual = initial_actual
+        if step_index == -1:
+            self.input_symbol: object = None
+            self.expected_output: object = case.initial_expected
+            self.actual_output: object = initial_actual
+            self.input_prefix: tuple[object, ...] = ()
+            super().__init__(
+                "conformance divergence at initial output: "
+                f"expected {self.expected_output!r}, "
+                f"got {self.actual_output!r}; "
+                f"case inputs: {case.inputs!r}; "
+                f"expected outputs: {case.expected!r}"
+            )
+            return
+        self.input_symbol = case.inputs[step_index]
+        self.expected_output = case.expected[step_index]
+        self.actual_output = actual[step_index]
+        self.input_prefix = case.inputs[: step_index + 1]
         super().__init__(
             "conformance divergence at step index "
             f"{step_index}: input {self.input_symbol!r} expected "
@@ -89,8 +104,31 @@ def assert_conformance(
     case: TestCase[InputT, OutputT],
 ) -> None:
     """Run one conformance case; raise ConformanceFailure on the
-    first divergent step."""
+    first divergent step.
+
+    Moore cases (``case.initial_expected`` set) check the
+    adapter's ``initial_output()`` after reset, before any input;
+    an adapter without that method raises TypeError.
+    """
     adapter.reset()
+    if case.initial_expected is not None:
+        fn = cast(
+            "Callable[[], OutputT] | None",
+            getattr(adapter, "initial_output", None),
+        )
+        if not callable(fn):
+            raise TypeError(
+                "Moore conformance case requires the adapter to "
+                "provide initial_output()"
+            )
+        initial_actual = fn()
+        if initial_actual != case.initial_expected:
+            raise ConformanceFailure(
+                cast("TestCase[object, object]", case),
+                (),
+                -1,
+                initial_actual=cast(object, initial_actual),
+            )
     actual: list[OutputT] = []
     for index, symbol in enumerate(case.inputs):
         output = adapter.step(symbol)
@@ -130,9 +168,9 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers",
         "conformance(spec, k=1, method='wp'): generate k-complete "
-        "conformance cases for spec (a MealyMachine or a JSON spec "
-        "path); the test receives them via the conformance_case "
-        "fixture",
+        "conformance cases for spec (a MealyMachine, MooreMachine, "
+        "EfsmSpec, or a JSON spec path); the test receives them "
+        "via the conformance_case fixture",
     )
 
 
@@ -148,34 +186,33 @@ def conformance_case(request: pytest.FixtureRequest) -> TestCase[object, object]
     return cast("TestCase[object, object]", param)
 
 
-def _resolve_spec(
-    raw: object, definition_path: Path
-) -> MealyMachine[object, object, object]:
-    if isinstance(raw, MealyMachine):
-        return cast(
-            "MealyMachine[object, object, object]", cast(object, raw)
-        )
+AnySpec = (
+    MealyMachine[object, object, object]
+    | MooreMachine[object, object, object]
+    | EfsmSpec[object, object, object, object]
+)
+
+
+def _resolve_spec(raw: object, definition_path: Path) -> AnySpec:
+    if isinstance(raw, (MealyMachine, MooreMachine, EfsmSpec)):
+        return cast("AnySpec", cast(object, raw))
     if isinstance(raw, (str, Path)):
         path = Path(raw)
         if not path.is_absolute():
             candidate = definition_path.parent / path
             if candidate.exists():
                 path = candidate
-        return cast(
-            "MealyMachine[object, object, object]", load_spec(str(path))
-        )
+        return cast("AnySpec", load_any_spec(str(path)))
     raise pytest.UsageError(
-        "conformance marker spec must be a MealyMachine or a path "
-        f"to a JSON specification file, got {type(raw).__name__}"
+        "conformance marker spec must be a MealyMachine, "
+        "MooreMachine, EfsmSpec, or a path to a JSON specification "
+        f"file, got {type(raw).__name__}"
     )
 
 
 def _cache_key(raw: object, definition_path: Path) -> object:
-    if isinstance(raw, MealyMachine):
-        return cast(
-            object,
-            cast("MealyMachine[object, object, object]", cast(object, raw)),
-        )
+    if isinstance(raw, (MealyMachine, MooreMachine, EfsmSpec)):
+        return cast(object, raw)
     path = Path(cast("str | Path", raw))
     if not path.is_absolute():
         candidate = definition_path.parent / path
@@ -192,14 +229,9 @@ def _generate_suite(
     cached = _suite_cache.get(key)
     if cached is not None:
         return cached
-    machine = _resolve_spec(raw, definition_path)
+    spec = _resolve_spec(raw, definition_path)
     try:
-        if method == "w":
-            suite = w_method_suite(machine, extra_states=extra_states)
-        elif method == "hsi":
-            suite = hsi_method_suite(machine, extra_states=extra_states)
-        else:
-            suite = wp_method_suite(machine, extra_states=extra_states)
+        suite = suite_for(spec, method, extra_states)
     except (MealytestError, ValueError) as exc:
         raise pytest.UsageError(f"conformance suite generation failed: {exc}") from exc
     _suite_cache[key] = suite
@@ -267,7 +299,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     if raw_spec is None:
         raise pytest.UsageError(
             "conformance marker requires a spec argument "
-            "(MealyMachine or JSON spec path)"
+            "(MealyMachine, MooreMachine, EfsmSpec, or JSON spec path)"
         )
     extra_states = _resolve_k(marker, metafunc.config)
     method = _resolve_method(marker, metafunc.config)

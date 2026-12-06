@@ -213,3 +213,159 @@ def test_plugin_example_project_runs_green() -> None:
     assert completed.returncode == 0, completed.stdout + completed.stderr
     expected = len(wp_method_suite(vending_machine(), 1))
     assert f"{expected} passed" in completed.stdout
+
+
+_MOORE_TEST = '''
+import pytest
+from mealytest import MooreMachineAdapter, MooreMachineBuilder
+from mealytest.pytest_plugin import assert_conformance
+
+
+def make_spec():
+    builder = MooreMachineBuilder("green", "green")
+    builder.add_state("yellow", "yellow")
+    builder.add_state("red", "red")
+    builder.add_transition("green", "tick", "yellow")
+    builder.add_transition("green", "hold", "green")
+    builder.add_transition("yellow", "tick", "red")
+    builder.add_transition("yellow", "hold", "yellow")
+    builder.add_transition("red", "tick", "green")
+    builder.add_transition("red", "hold", "red")
+    return builder.build()
+
+
+SPEC = make_spec()
+
+
+@pytest.fixture
+def mealytest_adapter():
+    return MooreMachineAdapter(SPEC)
+
+
+@pytest.mark.conformance(SPEC, k=1, method="hsi")
+def test_light(mealytest_adapter, conformance_case):
+    assert_conformance(mealytest_adapter, conformance_case)
+'''
+
+
+def test_plugin_moore_marker(pytester: pytest.Pytester) -> None:
+    from corpus import traffic_light
+
+    pytester.makepyfile(test_light=_MOORE_TEST)
+    result = pytester.runpytest_inprocess("-q")
+    result.assert_outcomes(passed=len(hsi_method_suite(traffic_light(), 1)))
+
+
+def test_plugin_moore_initial_divergence(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(
+        test_light=_MOORE_TEST.replace(
+            "    return MooreMachineAdapter(SPEC)",
+            """
+    class WrongInitial(MooreMachineAdapter):
+        def initial_output(self):
+            return "purple"
+
+    return WrongInitial(SPEC)""",
+        )
+    )
+    result = pytester.runpytest_inprocess("-q")
+    outcomes = result.parseoutcomes()
+    assert outcomes.get("failed", 0) >= 1
+    output = result.stdout.str()
+    assert "conformance divergence at initial output" in output
+    assert "expected 'green', got 'purple'" in output
+
+
+def test_plugin_moore_json_marker(pytester: pytest.Pytester) -> None:
+    from corpus import traffic_light
+    from mealytest import dump_any_spec
+
+    dump_any_spec(traffic_light(), pytester.path / "light.json")
+    pytester.makepyfile(
+        test_light='''
+import pytest
+from mealytest import MooreMachineAdapter, load_any_spec
+from mealytest.pytest_plugin import assert_conformance
+
+
+@pytest.fixture
+def mealytest_adapter():
+    return MooreMachineAdapter(load_any_spec("light.json"))
+
+
+@pytest.mark.conformance("light.json", k=1, method="wp")
+def test_light(mealytest_adapter, conformance_case):
+    assert_conformance(mealytest_adapter, conformance_case)
+'''
+    )
+    result = pytester.runpytest_inprocess("-q")
+    result.assert_outcomes(passed=len(wp_method_suite(traffic_light(), 1)))
+
+
+_EFSM_TEST = '''
+import pytest
+from mealytest import EfsmBuilder, InputClass, InputPartition
+from mealytest.pytest_plugin import assert_conformance
+
+partition = InputPartition(
+    classes=(
+        InputClass(symbol="a", representatives=(10, 11)),
+        InputClass(symbol="b", representatives=(20,)),
+    )
+)
+builder = EfsmBuilder("A", partition)
+builder.add_transition("A", "a", "B", "1")
+builder.add_transition("A", "b", "A", "0")
+builder.add_transition("B", "a", "A", "0")
+builder.add_transition("B", "b", "B", "1")
+SPEC = builder.build()
+
+
+class Sut:
+    def __init__(self):
+        self.state = "A"
+
+    def reset(self):
+        self.state = "A"
+
+    def step(self, symbol):
+        abstract = "a" if symbol in (10, 11) else "b"
+        table = {
+            ("A", "a"): ("B", "1"),
+            ("A", "b"): ("A", "0"),
+            ("B", "a"): ("A", "0"),
+            ("B", "b"): ("B", "1"),
+        }
+        self.state, output = table[(self.state, abstract)]
+        return output
+
+
+@pytest.fixture
+def mealytest_adapter():
+    return Sut()
+
+
+@pytest.mark.conformance(SPEC, k=1, method="wp")
+def test_efsm(mealytest_adapter, conformance_case):
+    assert_conformance(mealytest_adapter, conformance_case)
+'''
+
+
+def test_plugin_efsm_marker(pytester: pytest.Pytester) -> None:
+    from mealytest import EfsmBuilder, InputClass, InputPartition, efsm_suite
+
+    partition: InputPartition[str, int] = InputPartition(
+        classes=(
+            InputClass(symbol="a", representatives=(10, 11)),
+            InputClass(symbol="b", representatives=(20,)),
+        )
+    )
+    builder: EfsmBuilder[str, str, int, str] = EfsmBuilder("A", partition)
+    builder.add_transition("A", "a", "B", "1")
+    builder.add_transition("A", "b", "A", "0")
+    builder.add_transition("B", "a", "A", "0")
+    builder.add_transition("B", "b", "B", "1")
+    spec = builder.build()
+    pytester.makepyfile(test_efsm_plugin=_EFSM_TEST)
+    result = pytester.runpytest_inprocess("-q")
+    result.assert_outcomes(passed=len(efsm_suite(spec, extra_states=1)))

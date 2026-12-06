@@ -2,15 +2,15 @@
 
 Generate W-method, Wp-method, and HSI-method test suites from
 Mealy-machine, Moore-machine, and EFSM (input-abstraction)
-specifications. A suite
-generated for extra-state bound k has the completeness property:
-a complete deterministic implementation with at most n + k states
-(n = specification state count) and a reliable reset passes the
-suite if and only if it is behaviorally equivalent to the
-specification. For Moore specifications the implementation is
-observed through the Moore model (initial output plus per-step
-outputs); for EFSM specifications, completeness holds relative
-to the input abstraction under its soundness precondition.
+specifications. A suite generated for extra-state bound k has the
+completeness property: a complete deterministic implementation
+with at most n + k states (n = specification state count) and a
+reliable reset passes the suite if and only if it is behaviorally
+equivalent to the specification. For Moore specifications the
+implementation is observed through the Moore model (initial
+output plus per-step outputs); for EFSM specifications,
+completeness holds relative to the input abstraction under its
+soundness precondition.
 """
 
 from mealytest.abstraction import (
@@ -68,7 +68,7 @@ from mealytest.mutants import (
     evaluate_kill,
     generate_mutants,
 )
-from mealytest.spec_io import dump_spec, load_spec
+from mealytest.spec_io import dump_any_spec, dump_spec, load_any_spec, load_spec
 from mealytest.suites import (
     Adapter,
     CaseResult,
@@ -123,6 +123,7 @@ __all__ = [
     "characterization_set",
     "check_abstraction",
     "distinguishing_sequence",
+    "dump_any_spec",
     "dump_spec",
     "efsm_suite",
     "emit_pytest",
@@ -134,6 +135,7 @@ __all__ = [
     "harmonized_state_identifiers",
     "hsi_method_suite",
     "is_minimal",
+    "load_any_spec",
     "load_spec",
     "minimize",
     "partial_characterization_sets",

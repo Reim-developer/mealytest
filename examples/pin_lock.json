@@ -1,0 +1,114 @@
+{
+  "name": "pin-lock",
+  "states": [
+    "blocked",
+    "open",
+    "try0",
+    "try1",
+    "try2"
+  ],
+  "initial": "try0",
+  "inputs": [
+    "correct",
+    "lock",
+    "wrong"
+  ],
+  "outputs": [
+    "denied",
+    "granted",
+    "locked_out",
+    "ok"
+  ],
+  "transitions": [
+    {
+      "from": "blocked",
+      "input": "correct",
+      "to": "blocked",
+      "output": "locked_out"
+    },
+    {
+      "from": "blocked",
+      "input": "lock",
+      "to": "try0",
+      "output": "ok"
+    },
+    {
+      "from": "blocked",
+      "input": "wrong",
+      "to": "blocked",
+      "output": "locked_out"
+    },
+    {
+      "from": "open",
+      "input": "correct",
+      "to": "open",
+      "output": "ok"
+    },
+    {
+      "from": "open",
+      "input": "lock",
+      "to": "try0",
+      "output": "ok"
+    },
+    {
+      "from": "open",
+      "input": "wrong",
+      "to": "open",
+      "output": "ok"
+    },
+    {
+      "from": "try0",
+      "input": "correct",
+      "to": "open",
+      "output": "granted"
+    },
+    {
+      "from": "try0",
+      "input": "lock",
+      "to": "try0",
+      "output": "ok"
+    },
+    {
+      "from": "try0",
+      "input": "wrong",
+      "to": "try1",
+      "output": "denied"
+    },
+    {
+      "from": "try1",
+      "input": "correct",
+      "to": "open",
+      "output": "granted"
+    },
+    {
+      "from": "try1",
+      "input": "lock",
+      "to": "try0",
+      "output": "ok"
+    },
+    {
+      "from": "try1",
+      "input": "wrong",
+      "to": "try2",
+      "output": "denied"
+    },
+    {
+      "from": "try2",
+      "input": "correct",
+      "to": "open",
+      "output": "granted"
+    },
+    {
+      "from": "try2",
+      "input": "lock",
+      "to": "try0",
+      "output": "ok"
+    },
+    {
+      "from": "try2",
+      "input": "wrong",
+      "to": "blocked",
+      "output": "locked_out"
+    }
+  ]
+}

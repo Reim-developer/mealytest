@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mealytest"
+version = "0.1.0"
+description = "FSM conformance testing with k-complete test suites (W/Wp methods) for Mealy machines"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Scheherazade", email = "contact.kaxtr@gmail.com" }]
+keywords = ["conformance-testing", "mealy-machine", "w-method", "model-based-testing", "fsm"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = []
+
+[project.scripts]
+mealytest = "mealytest.cli:main"
+
+[project.optional-dependencies]
+test = ["pytest>=8.0"]
+
+[dependency-groups]
+dev = ["pytest>=8.0", "pyright>=1.1.390"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mealytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -57,6 +57,38 @@ mealytest generate spec.json --adapter myimpl:make_adapter -o test_conformance.p
 mealytest mutants spec.json --k 1
 ```
 
+## pytest plugin
+
+The package registers a pytest plugin. A marked test receives
+one pytest item per generated conformance case:
+
+```python
+import pytest
+from mealytest import Adapter, TestCase
+from mealytest.pytest_plugin import assert_conformance
+
+
+@pytest.fixture
+def mealytest_adapter() -> Adapter[str, str]:
+    return make_my_adapter()
+
+
+@pytest.mark.conformance(SPEC, k=1, method="hsi")
+def test_vending(
+    mealytest_adapter: Adapter[str, str],
+    conformance_case: TestCase[str, str],
+) -> None:
+    assert_conformance(mealytest_adapter, conformance_case)
+```
+
+`SPEC` is a `MealyMachine` or a path to a JSON specification
+file. `--mealytest-k` and `--mealytest-method` set defaults
+for markers that do not specify them; marker arguments take
+precedence. A failing case names the first divergent step:
+its index, the input, the expected and actual outputs, and
+the input prefix. See `examples/pytest_plugin/` for a
+complete project.
+
 ## Fault model and guarantee
 
 Conformance is decided under an explicit fault model:
@@ -71,9 +103,11 @@ Specifications must be complete, minimal, and fully reachable;
 violations are reported with the offending states named, and
 `minimize()`, `prune_unreachable()`, and `with_sink_state()`
 provide the standard repairs. Under these conditions the
-W-method suite `P . Sigma^<=(k+1) . W` and the Wp-method suite
-are k-complete (Vasilevskii 1973; Chow 1978; Fujiwara et al.
-1991). See `docs/theory.md` for the formal statement.
+W-method suite $P \cdot \Sigma^{\le k+1} \cdot W$, the
+Wp-method suite, and the HSI-method suite are $k$-complete
+(Vasilevskii 1973; Chow 1978; Fujiwara et al. 1991; Luo,
+Petrenko, and Bochmann 1994). See `docs/theory.md` for the
+formal statement.
 
 The mutant engine makes the guarantee empirical: it enumerates
 output faults, transfer faults, and extra-state faults, and

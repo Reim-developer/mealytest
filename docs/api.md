@@ -92,7 +92,21 @@ elimination. Requires a testable machine.
 
 ### `partial_characterization_sets(machine) -> Mapping[State, frozenset[...]]`
 
-Per-state sets W_s distinguishing state s from every other state.
+Per-state sets $W_s$: the subset of $W$ consisting of the
+sequences that distinguish state $s$ from at least one other
+state. The family $\{W_s\}$ is harmonized: for distinct
+$s, t$, $W_s \cap W_t$ contains a sequence distinguishing
+$s$ from $t$.
+
+### `harmonized_state_identifiers(machine) -> Mapping[State, frozenset[...]]`
+
+Per-state identifier sets $\mathrm{HSI}(s)$ satisfying, for
+every pair of distinct states $s, t$: $\mathrm{HSI}(s)$
+distinguishes $s$ from $t$, and
+$\mathrm{HSI}(s) \cap \mathrm{HSI}(t)$ contains a sequence
+distinguishing $s$ from $t$. Construction: shortest
+distinguishing sequence per state pair, then greedy removal
+preserving both properties.
 
 ### `state_cover(machine) -> Mapping[State, tuple[Input, ...]]`
 
@@ -106,15 +120,24 @@ State cover extended by one input; reaches every transition.
 
 ### `w_method_suite(machine, extra_states=0, *, prune_prefixes=True) -> TestSuite`
 
-The W-method suite P . Sigma^<=(k+1) . W, where P is the state
-cover, W the characterization set, and k = `extra_states`.
+The W-method suite $P \cdot \Sigma^{\le k+1} \cdot W$, where
+$P$ is the state cover, $W$ the characterization set, and
+$k$ = `extra_states`.
 
 ### `wp_method_suite(machine, extra_states=0, *, prune_prefixes=True) -> TestSuite`
 
-The Wp-method suite: each prefix alpha.beta (alpha in the state
-cover, |beta| <= k+1) is extended by W_s, the partial
-characterization set of the state the prefix reaches in the
+The Wp-method suite: each prefix $\alpha\beta$ ($\alpha$ in
+the state cover, $|\beta| \le k+1$) is extended by $W_s$, the
+partial characterization set of the state
+$s = \delta^*(s_0, \alpha\beta)$ the prefix reaches in the
 specification.
+
+### `hsi_method_suite(machine, extra_states=0, *, prune_prefixes=True) -> TestSuite`
+
+The HSI-method suite: each prefix $\alpha\beta$ is extended
+by $\mathrm{HSI}(s)$ for the reached state $s$. Harmonization
+makes state identification unique across identifier sets, so
+the suite is $k$-complete in a single phase.
 
 With `prune_prefixes=True` (default), test cases that are a
 proper prefix of another case are dropped; this preserves fault
@@ -122,9 +145,9 @@ detection because outputs are compared at every step.
 
 ### `TestSuite`
 
-Fields: `cases` (tuple of `TestCase`), `method` (`"W"` or
-`"Wp"`), `extra_states`. `len(suite)` is the case count;
-`suite.total_steps` is the total input-symbol count.
+Fields: `cases` (tuple of `TestCase`), `method` (`"W"`,
+`"Wp"`, or `"HSI"`), `extra_states`. `len(suite)` is the case
+count; `suite.total_steps` is the total input-symbol count.
 
 ### `TestCase`
 
@@ -184,8 +207,8 @@ Writes a string-symbol machine in the JSON specification format.
 
 ```
 mealytest check spec.json
-mealytest generate spec.json --adapter module:factory [--method w|wp] [--k N] [-o out.py]
-mealytest mutants spec.json [--method w|wp] [--k N]
+mealytest generate spec.json --adapter module:factory [--method w|wp|hsi] [--k N] [-o out.py]
+mealytest mutants spec.json [--method w|wp|hsi] [--k N]
 ```
 
 `check` prints validation results and suite sizes at k=1; exit
@@ -193,6 +216,70 @@ code 1 when the specification is not testable. `generate` writes
 a pytest module (stdout by default). `mutants` prints the kill
 report; exit code 1 when a non-equivalent mutant survives.
 Library errors exit with code 2 and a message on stderr.
+
+## pytest plugin
+
+The package registers a pytest plugin (entry point
+`pytest11`). It is inert for tests that do not request the
+`conformance_case` fixture.
+
+### Marker `conformance(spec, k=1, method="wp")`
+
+Marks a test for conformance parametrization. `spec` is a
+`MealyMachine` or a path to a JSON specification file
+(relative paths resolve against the test file's directory).
+The plugin generates the suite for the specification and
+parametrizes the test with one pytest item per case; item ids
+have the form `case003['coin','select']`. The test receives
+each case through the `conformance_case` fixture and the
+implementation through a user-provided `mealytest_adapter`
+fixture returning an `Adapter`.
+
+```python
+import pytest
+from mealytest import Adapter, TestCase
+from mealytest.pytest_plugin import assert_conformance
+
+
+@pytest.mark.conformance(SPEC, k=1, method="hsi")
+def test_vending(
+    mealytest_adapter: Adapter[str, str],
+    conformance_case: TestCase[str, str],
+) -> None:
+    assert_conformance(mealytest_adapter, conformance_case)
+```
+
+Marker arguments: `k` (extra-state bound, default 1) and
+`method` (`"w"`, `"wp"`, or `"hsi"`, default `"wp"`).
+
+### Options `--mealytest-k`, `--mealytest-method`
+
+Command-line defaults for markers that do not specify `k` or
+`method`. Precedence: marker argument, then command-line
+option, then the built-in default ($k = 1$, Wp-method).
+
+### `assert_conformance(adapter, case)`
+
+Runs one case: resets the adapter, applies the inputs, and
+compares outputs per step. On the first divergent step it
+raises `ConformanceFailure` naming the step index, the input,
+the expected and actual outputs, and the input prefix:
+
+```
+conformance divergence at step index 2: input 'refund' expected 'change', got 'none'; input prefix: ('refund', 'coin', 'refund'); case inputs: ('refund', 'coin', 'refund'); expected outputs: ('none', 'none', 'change'); actual outputs: ('none', 'none', 'none')
+```
+
+### `ConformanceFailure`
+
+Subclass of `AssertionError`. Attributes: `case`, `actual`
+(outputs up to the divergent step), `step_index`,
+`input_symbol`, `expected_output`, `actual_output`, and
+`input_prefix` (inputs up to and including the divergent
+step).
+
+Requesting `conformance_case` without the marker, an invalid
+marker argument, or a specification that is not testable
+fails collection with a `pytest.UsageError` naming the cause.
 
 ## Errors
 

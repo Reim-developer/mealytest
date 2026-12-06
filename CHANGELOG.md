@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.2.0
+
+### Added
+
+- pytest plugin (entry point `pytest11`): the `conformance`
+  marker generates a k-complete suite for a specification (a
+  `MealyMachine` or a JSON spec path) and parametrizes the
+  marked test with one pytest item per case, received through
+  the `conformance_case` fixture; the implementation is
+  supplied through a user-defined `mealytest_adapter` fixture.
+  Options `--mealytest-k` and `--mealytest-method` set defaults
+  (marker arguments take precedence). `assert_conformance`
+  raises `ConformanceFailure` naming the first divergent step,
+  its input, the expected and actual outputs, and the input
+  prefix. The plugin is inert for tests that do not request
+  `conformance_case`.
+- HSI-method suite generation (`hsi_method_suite`) with
+  harmonized state identifiers
+  (`harmonized_state_identifiers`): identifier sets that
+  pairwise share a distinguishing sequence, making state
+  identification unique across identifier sets. Verified by
+  mutant kill (1.0 on the corpus at k=0 and k=1) and exhaustive
+  brute-force verdict agreement on small machines.
+- CLI `--method hsi` for `generate` and `mutants`; `check`
+  reports HSI suite sizes.
+- Example project `examples/pytest_plugin/`.
+- Mathematical notation in the documentation uses LaTeX
+  (GitHub MathJax subset).
+
+### Fixed
+
+- `partial_characterization_sets` computed each $W_s$
+  independently, which can break harmonization (distinct
+  states with no distinguishing sequence in $W_s \cap W_t$)
+  and voids the Wp state-identification argument. $W_s$ is
+  now the subset of the global characterization set $W$
+  distinguishing $s$ from at least one other state, so the
+  family is harmonized by construction (regression 002).
+  Wp suites grow where the independent construction had
+  produced smaller, non-harmonized identifiers; HSI
+  identifiers are a harmonization-preserving reduction of
+  $W_s$ and remain no larger.
+
 ## 0.1.0
 
 Initial release.

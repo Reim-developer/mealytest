@@ -57,6 +57,7 @@ jobs:
         run: |
           uv run python examples/vending_machine.py
           uv run python examples/pin_lock.py
+          uv run pytest examples/pytest_plugin -q -o addopts=
 
   build:
     name: build and install smoke

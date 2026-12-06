@@ -45,6 +45,11 @@ def characterization_set(
     require_testable(machine)
     states = sorted_symbols(machine.states)
     pairs = list(combinations(states, 2))
+    if not pairs:
+        # Single-state machine: the empty sequence is the
+        # characterization set; suites then explore the middle
+        # sequences, which decide equivalence within F(k).
+        return frozenset({()})
     candidates: list[tuple[InputT, ...]] = []
     coverage: dict[tuple[InputT, ...], set[tuple[StateT, StateT]]] = {}
     for first, second in pairs:
@@ -86,6 +91,9 @@ def partial_characterization_sets(
     result: dict[StateT, frozenset[tuple[InputT, ...]]] = {}
     for state in states:
         others = [s for s in states if s != state]
+        if not others:
+            result[state] = frozenset({()})
+            continue
         candidates: list[tuple[InputT, ...]] = []
         coverage: dict[tuple[InputT, ...], set[StateT]] = {}
         for other in others:

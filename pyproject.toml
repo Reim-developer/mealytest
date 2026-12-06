@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mealytest"
-version = "0.2.0"
-description = "FSM conformance testing with k-complete test suites (W/Wp/HSI methods) for Mealy machines"
+version = "0.3.0"
+description = "FSM conformance testing with k-complete test suites (W/Wp/HSI methods) for Mealy and Moore machines and EFSM input abstractions"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Scheherazade", email = "contact.kaxtr@gmail.com" }]
-keywords = ["conformance-testing", "mealy-machine", "w-method", "model-based-testing", "fsm"]
+keywords = ["conformance-testing", "mealy-machine", "moore-machine", "efsm", "w-method", "model-based-testing", "fsm"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",

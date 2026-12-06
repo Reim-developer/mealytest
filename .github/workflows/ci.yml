@@ -57,6 +57,8 @@ jobs:
         run: |
           uv run python examples/vending_machine.py
           uv run python examples/pin_lock.py
+          uv run python examples/moore_traffic_light.py
+          uv run python examples/efsm_pin_lock.py
           uv run pytest examples/pytest_plugin -q -o addopts=
 
   build:

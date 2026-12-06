@@ -1,16 +1,30 @@
 """mealytest: FSM conformance testing with k-complete test suites.
 
 Generate W-method, Wp-method, and HSI-method test suites from
-Mealy-machine and Moore-machine specifications. A suite
+Mealy-machine, Moore-machine, and EFSM (input-abstraction)
+specifications. A suite
 generated for extra-state bound k has the completeness property:
 a complete deterministic implementation with at most n + k states
 (n = specification state count) and a reliable reset passes the
 suite if and only if it is behaviorally equivalent to the
 specification. For Moore specifications the implementation is
 observed through the Moore model (initial output plus per-step
-outputs).
+outputs); for EFSM specifications, completeness holds relative
+to the input abstraction under its soundness precondition.
 """
 
+from mealytest.abstraction import (
+    AbstractionReport,
+    AbstractionViolation,
+    EfsmBuilder,
+    EfsmSpec,
+    InputClass,
+    InputPartition,
+    check_abstraction,
+    efsm_suite,
+    evaluate_efsm_kill,
+    suite_for,
+)
 from mealytest.characterization import (
     characterization_set,
     harmonized_state_identifiers,
@@ -73,10 +87,16 @@ from mealytest.suites import (
 __version__ = "0.2.0"
 
 __all__ = [
+    "AbstractionReport",
+    "AbstractionViolation",
     "Adapter",
     "CaseResult",
+    "EfsmBuilder",
+    "EfsmSpec",
     "EmissionError",
     "IncompleteMachineError",
+    "InputClass",
+    "InputPartition",
     "InvalidMachineError",
     "KillReport",
     "MachineAdapter",
@@ -101,11 +121,14 @@ __all__ = [
     "ValidationReport",
     "__version__",
     "characterization_set",
+    "check_abstraction",
     "distinguishing_sequence",
     "dump_spec",
+    "efsm_suite",
     "emit_pytest",
     "equivalent",
     "equivalent_state_groups",
+    "evaluate_efsm_kill",
     "evaluate_kill",
     "generate_mutants",
     "harmonized_state_identifiers",
@@ -118,6 +141,7 @@ __all__ = [
     "require_testable",
     "run_suite",
     "state_cover",
+    "suite_for",
     "transition_cover",
     "validate",
     "w_method_suite",
